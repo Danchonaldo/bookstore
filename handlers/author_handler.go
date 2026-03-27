@@ -2,42 +2,34 @@ package handlers
 
 import (
 	"bookstore/models"
-	"encoding/json"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 )
 
-var authors = make(map[int]models.Author)
-var nextAuthorID = 1
-
-func GetAuthors(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	var list []models.Author
-	for _, a := range authors {
-		list = append(list, a)
-	}
-
-	json.NewEncoder(w).Encode(list)
+var users = []models.Author{
+	{ID: 1, Name: "Daniyar"},
+	{ID: 2, Name: "Tazhik"},
+	{ID: 3, Name: "Zhake"},
 }
 
-func AddAuthor(w http.ResponseWriter, r *http.Request) {
-	var author models.Author
+func GetAuthors(c *gin.Context) {
+	c.JSON(http.StatusOK, users)
 
-	if err := json.NewDecoder(r.Body).Decode(&author); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+}
+
+func AddAuthor(c *gin.Context) {
+	var user models.Author
+
+	if err := c.ShouldBindJSON(&user); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	if author.Name == "" {
-		http.Error(w, "Name required", http.StatusBadRequest)
+	if user.Name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Name is required"})
 		return
 	}
-
-	author.ID = nextAuthorID
-	nextAuthorID++
-
-	authors[author.ID] = author
-
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(author)
+	user.ID = len(users) + 1
+	users = append(users, user)
+	c.JSON(http.StatusCreated, user)
 }
