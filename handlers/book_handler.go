@@ -1,125 +1,94 @@
 package handlers
 
 import (
-	"bookstore/models"
-	"encoding/json"
-	"github.com/gorilla/mux"
 	"net/http"
 	"strconv"
+
+	"bookstore/config"
+	"bookstore/models"
+	"github.com/gin-gonic/gin"
 )
 
-var books = make(map[int]models.Book)
-var nextBookID = 1
+func GetBooks(c *gin.Context) {
+	var books []models.Book
 
-func GetBooks(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	page, _ := strconv.Atoi(c.Query("page"))
+	limit, _ := strconv.Atoi(c.Query("limit"))
 
-	category := r.URL.Query().Get("category")
-	pageStr := r.URL.Query().Get("page")
-	limitStr := r.URL.Query().Get("limit")
-
-	page, _ := strconv.Atoi(pageStr)
 	if page <= 0 {
 		page = 1
 	}
-
-	limit, _ := strconv.Atoi(limitStr)
 	if limit <= 0 {
 		limit = 5
 	}
 
-	var filtered []models.Book
+	offset := (page - 1) * limit
 
-	for _, book := range books {
-		if category != "" {
-			catID, _ := strconv.Atoi(category)
-			if book.CategoryID != catID {
-				continue
-			}
-		}
-		filtered = append(filtered, book)
-	}
+	config.DB.Offset(offset).Limit(limit).Find(&books)
 
-	start := (page - 1) * limit
-	end := start + limit
-
-	if start > len(filtered) {
-		start = len(filtered)
-	}
-	if end > len(filtered) {
-		end = len(filtered)
-	}
-
-	json.NewEncoder(w).Encode(filtered[start:end])
+	c.JSON(http.StatusOK, books)
 }
 
-func AddBook(w http.ResponseWriter, r *http.Request) {
+func AddBook(c *gin.Context) {
 	var book models.Book
 
-	if err := json.NewDecoder(r.Body).Decode(&book); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := c.ShouldBindJSON(&book); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	if book.Title == "" || book.Price <= 0 {
-		http.Error(w, "Invalid data", http.StatusBadRequest)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid data"})
 		return
 	}
 
-	book.ID = nextBookID
-	nextBookID++
+	config.DB.Create(&book)
 
-	books[book.ID] = book
-
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(book)
+	c.JSON(http.StatusCreated, book)
 }
 
-func GetBook(w http.ResponseWriter, r *http.Request) {
-	params := mux.Vars(r)
-	id, _ := strconv.Atoi(params["id"])
+func GetBook(c *gin.Context) {
+	id := c.Param("id")
 
-	book, exists := books[id]
-	if !exists {
-		http.Error(w, "Book not found", http.StatusNotFound)
+	var book models.Book
+
+	if err := config.DB.First(&book, id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
 
-	json.NewEncoder(w).Encode(book)
+	c.JSON(http.StatusOK, book)
 }
 
-func UpdateBook(w http.ResponseWriter, r *http.Request) {
-	params := mux.Vars(r)
-	id, _ := strconv.Atoi(params["id"])
+func UpdateBook(c *gin.Context) {
+	id := c.Param("id")
 
-	_, exists := books[id]
-	if !exists {
-		http.Error(w, "Book not found", http.StatusNotFound)
+	var book models.Book
+	if err := config.DB.First(&book, id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
 
-	var updated models.Book
-	if err := json.NewDecoder(r.Body).Decode(&updated); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	var input models.Book
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	updated.ID = id
-	books[id] = updated
+	book.Title = input.Title
+	book.Price = input.Price
+	book.AuthorID = input.AuthorID
+	book.CategoryID = input.CategoryID
 
-	json.NewEncoder(w).Encode(updated)
+	config.DB.Save(&book)
+
+	c.JSON(http.StatusOK, book)
 }
 
-func DeleteBook(w http.ResponseWriter, r *http.Request) {
-	params := mux.Vars(r)
-	id, _ := strconv.Atoi(params["id"])
+func DeleteBook(c *gin.Context) {
+	id := c.Param("id")
 
-	_, exists := books[id]
-	if !exists {
-		http.Error(w, "Book not found", http.StatusNotFound)
-		return
-	}
+	config.DB.Delete(&models.Book{}, id)
 
-	delete(books, id)
-	w.WriteHeader(http.StatusNoContent)
+	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
 }

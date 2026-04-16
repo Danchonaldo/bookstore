@@ -1,42 +1,28 @@
 package handlers
 
 import (
-	"bookstore/models"
-	"encoding/json"
 	"net/http"
+
+	"bookstore/config"
+	"bookstore/models"
+	"github.com/gin-gonic/gin"
 )
 
-var categories = make(map[int]models.Category)
-var nextCategoryID = 1
-
-func GetCategories(w http.ResponseWriter, r *http.Request) {
-	var list []models.Category
-
-	for _, c := range categories {
-		list = append(list, c)
-	}
-
-	json.NewEncoder(w).Encode(list)
+func GetCategories(c *gin.Context) {
+	var categories []models.Category
+	config.DB.Find(&categories)
+	c.JSON(http.StatusOK, categories)
 }
 
-func AddCategory(w http.ResponseWriter, r *http.Request) {
+func AddCategory(c *gin.Context) {
 	var category models.Category
 
-	if err := json.NewDecoder(r.Body).Decode(&category); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := c.ShouldBindJSON(&category); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if category.Name == "" {
-		http.Error(w, "Name required", http.StatusBadRequest)
-		return
-	}
+	config.DB.Create(&category)
 
-	category.ID = nextCategoryID
-	nextCategoryID++
-
-	categories[category.ID] = category
-
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(category)
+	c.JSON(http.StatusCreated, category)
 }
